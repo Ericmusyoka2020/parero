@@ -1,11 +1,7 @@
+
 import crypto from 'node:crypto';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import express from 'express';
 import cors from 'cors';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -207,7 +203,7 @@ const sms = createTalkSasaClient(TALKSASA_CONFIG);
 
 app.use(cors());
 app.use(express.json());
-app.use(express.static(__dirname));
+app.use(express.static('public'));
 
 let latestCallback = null;
 
@@ -216,8 +212,17 @@ app.use((req, res, next) => {
     next();
 });
 
-app.get('/', (req, res) => {
-    res.sendFile(path.join(__dirname, 'index.html'));
+app.get('/api/health', (req, res) => {
+    return res.json({
+        status: true,
+        service: "parero-backend",
+        endpoints: {
+            sendSms: "https://parero.vercel.app/api/send-sms",
+            stkPush: "https://parero.vercel.app/api/stk-push",
+            callback: "https://parero.vercel.app/api/callback",
+            paymentStatus: "https://parero.vercel.app/api/status"
+        }
+    });
 });
 
 app.post('/api/send-sms', async (req, res) => {
@@ -286,6 +291,11 @@ app.get('/api/status', (req, res) => {
     return res.json({ status: true, response: latestCallback });
 });
 
-app.listen(PORT, () => {
-    console.log(`Server running on port ${PORT}`);
-});
+// Run app.listen() only when executed directly (not when imported by Vercel)
+if (!process.env.VERCEL) {
+    app.listen(PORT, () => {
+        console.log(`Server running on port ${PORT}`);
+    });
+}
+
+export default app;
