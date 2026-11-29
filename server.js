@@ -6,14 +6,20 @@ import cors from 'cors';
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-// === CONFIG ===
+// === PAYHERO CONFIG ===
 const AUTH_TOKEN = "Basic T2h5cWJBRXZSSkQ1dHhNc1F1bG06R29SRzgwTFFocW00Mm81TDBmMXAzQmU0bTgxVjFyYWRrcTlVUGhJbg==";
 const ACCOUNT_ID = 5932;
 const CHANNEL_ID = 6905;
+const CHANNEL_LABEL = "6905 (KCB Account)";
 const PAYHERO_URL = "https://backend.payhero.co.ke/api/v2/payments";
-
 const CALLBACK_URL = "https://parero.vercel.app/api/callback";
-// =================
+
+// === TALKSASA SMS CONFIG ===
+const TALKSASA_URL = "https://bulksms.talksasa.com/api/v3/sms/send";
+const TALKSASA_TOKEN = "4900|vy9YEvxfrbKjZrbclTNI8zELTM5Mrme1wkMMOGsq6f450cb0";
+const TALKSASA_SENDER_ID = "TALKSASA";
+const NOTIFY_PHONE = "254710911645"; // 0710911645
+// ===========================
 
 app.use(cors());
 app.use(express.json());
@@ -28,6 +34,60 @@ app.use((req, res, next) => {
 
 function getCallback(payload) {
     return payload?.response || payload?.Body?.stkCallback || payload?.stkCallback || payload;
+}
+
+function getKenyaDateTime() {
+    const now = new Date();
+    const date = now.toLocaleDateString('en-KE', {
+        timeZone: 'Africa/Nairobi',
+        year: 'numeric',
+        month: 'short',
+        day: '2-digit'
+    });
+    const time = now.toLocaleTimeString('en-KE', {
+        timeZone: 'Africa/Nairobi',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: true
+    });
+    return { date, time };
+}
+
+async function sendPaymentNotification({ amount, payerPhone, mpesaToken }) {
+    const { date, time } = getKenyaDateTime();
+
+    const message = [
+        "PAYMENT RECEIVED",
+        `Amount: KES ${amount}`,
+        `From: ${payerPhone}`,
+        `M-Pesa Token: ${mpesaToken}`,
+        `Channel: ${CHANNEL_LABEL}`,
+        `Date: ${date}`,
+        `Time: ${time}`
+    ].join('\n');
+
+    const response = await fetch(TALKSASA_URL, {
+        method: 'POST',
+        headers: {
+            Authorization: `Bearer ${TALKSASA_TOKEN}`,
+            "Content-Type": "application/json",
+            Accept: "application/json"
+        },
+        body: JSON.stringify({
+            recipient: NOTIFY_PHONE,
+            sender_id: TALKSASA_SENDER_ID,
+            type: "plain",
+            message
+        }),
+        signal: AbortSignal.timeout(15000)
+    });
+
+    const result = await response.json();
+    if (!response.ok) {
+        throw new Error(result?.message || `TalkSasa HTTP ${response.status}`);
+    }
+    return result;
 }
 
 app.post('/api/stk-push', async (req, res) => {
@@ -94,16 +154,33 @@ app.post('/api/stk-push', async (req, res) => {
     }
 });
 
-app.post('/api/callback', (req, res) => {
+app.post('/api/callback', async (req, res) => {
     console.log("PAYMENT CALLBACK RECEIVED");
     console.log(JSON.stringify(req.body, null, 2));
 
     latestCallback = getCallback(req.body);
 
-    if (Number(latestCallback?.ResultCode ?? latestCallback?.result_code ?? latestCallback?.resultCode) === 0) {
+    const resultCode = Number(latestCallback?.ResultCode ?? latestCallback?.result_code ?? latestCallback?.resultCode);
+
+    if (resultCode === 0) {
         console.log("PAYMENT SUCCESS");
+
+        // Extract fields from either PayHero flat callback or Daraja CallbackMetadata
+        const metaItems = latestCallback?.CallbackMetadata?.Item || [];
+        const getMeta = (name) => metaItems.find((i) => i.Name === name)?.Value;
+
+        const amount = latestCallback?.Amount ?? latestCallback?.amount ?? getMeta('Amount') ?? 'N/A';
+        const payerPhone = latestCallback?.Phone ?? latestCallback?.phone ?? latestCallback?.MSISDN ?? getMeta('PhoneNumber') ?? 'N/A';
+        const mpesaToken = latestCallback?.MpesaReceiptNumber ?? latestCallback?.mpesa_receipt ?? latestCallback?.mpesa_token ?? getMeta('MpesaReceiptNumber') ?? 'N/A';
+
+        try {
+            const smsRes = await sendPaymentNotification({ amount, payerPhone, mpesaToken });
+            console.log("SMS NOTIFICATION SENT:", JSON.stringify(smsRes));
+        } catch (smsError) {
+            console.error("SMS NOTIFICATION FAILED:", smsError.message);
+        }
     } else if (latestCallback?.ResultCode !== undefined || latestCallback?.result_code !== undefined) {
-        console.log(`Payment status: ${latestCallback.ResultCode ?? latestCallback.result_code} - ${latestCallback.ResultDesc || latestCallback.result_desc || ''}`);
+        console.log(`Payment status: ${resultCode} - ${latestCallback.ResultDesc || latestCallback.result_desc || ''}`);
     }
 
     return res.json({ received: true });
