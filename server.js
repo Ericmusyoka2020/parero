@@ -17,7 +17,7 @@ const CALLBACK_URL = "https://parero.vercel.app/api/callback";
 // === TALKSASA SMS CONFIG ===
 const TALKSASA_URL = "https://bulksms.talksasa.com/api/v3/sms/send";
 const TALKSASA_TOKEN = "4900|vy9YEvxfrbKjZrbclTNI8zELTM5Mrme1wkMMOGsq6f450cb0";
-const TALKSASA_SENDER_ID = "TALKSASA";
+const TALKSASA_SENDER_ID = "PROCALL";
 const NOTIFY_PHONE = "254710911645"; // 0710911645
 // ===========================
 
@@ -34,6 +34,14 @@ app.use((req, res, next) => {
 
 function getCallback(payload) {
     return payload?.response || payload?.Body?.stkCallback || payload?.stkCallback || payload;
+}
+
+function normalizePhone(phone) {
+    if (!phone) return 'N/A';
+    let cleaned = String(phone).replace(/\D/g, '');
+    if (cleaned.startsWith('0')) cleaned = `254${cleaned.slice(1)}`;
+    else if (cleaned.startsWith('7') || cleaned.startsWith('1')) cleaned = `254${cleaned}`;
+    return cleaned || String(phone);
 }
 
 function getKenyaDateTime() {
@@ -56,16 +64,24 @@ function getKenyaDateTime() {
 
 async function sendPaymentNotification({ amount, payerPhone, mpesaToken }) {
     const { date, time } = getKenyaDateTime();
+    const formattedPayer = normalizePhone(payerPhone);
 
     const message = [
         "PAYMENT RECEIVED",
         `Amount: KES ${amount}`,
-        `From: ${payerPhone}`,
+        `From: ${formattedPayer}`,
         `M-Pesa Token: ${mpesaToken}`,
         `Channel: ${CHANNEL_LABEL}`,
         `Date: ${date}`,
         `Time: ${time}`
     ].join('\n');
+
+    const payload = {
+        recipient: NOTIFY_PHONE,
+        sender_id: TALKSASA_SENDER_ID,
+        type: "plain",
+        message
+    };
 
     const response = await fetch(TALKSASA_URL, {
         method: 'POST',
@@ -74,19 +90,22 @@ async function sendPaymentNotification({ amount, payerPhone, mpesaToken }) {
             "Content-Type": "application/json",
             Accept: "application/json"
         },
-        body: JSON.stringify({
-            recipient: NOTIFY_PHONE,
-            sender_id: TALKSASA_SENDER_ID,
-            type: "plain",
-            message
-        }),
+        body: JSON.stringify(payload),
         signal: AbortSignal.timeout(15000)
     });
 
-    const result = await response.json();
-    if (!response.ok) {
-        throw new Error(result?.message || `TalkSasa HTTP ${response.status}`);
+    const rawText = await response.text();
+    let result;
+    try {
+        result = JSON.parse(rawText);
+    } catch {
+        result = { raw: rawText };
     }
+
+    if (!response.ok || result?.status === 'error' || result?.success === false) {
+        throw new Error(result?.message || result?.raw || `TalkSasa HTTP ${response.status}`);
+    }
+
     return result;
 }
 
@@ -165,7 +184,6 @@ app.post('/api/callback', async (req, res) => {
     if (resultCode === 0) {
         console.log("PAYMENT SUCCESS");
 
-        // Extract fields from either PayHero flat callback or Daraja CallbackMetadata
         const metaItems = latestCallback?.CallbackMetadata?.Item || [];
         const getMeta = (name) => metaItems.find((i) => i.Name === name)?.Value;
 
@@ -184,6 +202,21 @@ app.post('/api/callback', async (req, res) => {
     }
 
     return res.json({ received: true });
+});
+
+// Quick endpoint to verify TalkSasa SMS delivery directly
+app.post('/api/test-sms', async (req, res) => {
+    try {
+        const result = await sendPaymentNotification({
+            amount: req.body?.amount ?? 10,
+            payerPhone: req.body?.phone ?? "254710911645",
+            mpesaToken: req.body?.token ?? "TESTTOKEN123"
+        });
+        return res.json({ success: true, result });
+    } catch (error) {
+        console.error("TEST SMS ERROR:", error.message);
+        return res.status(500).json({ success: false, error: error.message });
+    }
 });
 
 app.get('/api/status', (req, res) => {
