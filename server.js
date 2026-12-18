@@ -10,7 +10,7 @@ const PORT = process.env.PORT || 3000;
 const PAYHERO_CONFIG = {
     authToken: "Basic T2h5cWJBRXZSSkQ1dHhNc1F1bG06R29SRzgwTFFocW00Mm81TDBmMXAzQmU0bTgxVjFyYWRrcTlVUGhJbg==",
     accountId: 5932,
-    channelId: 6905,
+    channelId: 15795,
     apiUrl: "https://backend.payhero.co.ke/api/v2/payments",
     callbackUrl: "https://parero.vercel.app/api/callback",
     timeoutMs: 20000
@@ -20,7 +20,7 @@ const TALKSASA_CONFIG = {
     apiToken: "4900|vy9YEvxfrbKjZrbclTNI8zELTM5Mrme1wkMMOGsq6f450cb0",
     senderId: "PROCALL",
     notifyPhone: "254710911645", // 0710911645
-    channelLabel: "6905 (KCB Account)",
+    channelLabel: "6905 (loop)",
     apiUrl: "https://bulksms.talksasa.com/api/v3/sms/send",
     timeoutMs: 15000
 };
