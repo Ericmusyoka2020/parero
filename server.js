@@ -18,7 +18,7 @@ const PAYHERO_CONFIG = {
 
 const TALKSASA_CONFIG = {
     apiToken: "4900|vy9YEvxfrbKjZrbclTNI8zELTM5Mrme1wkMMOGsq6f450cb0",
-    senderId: "PROCALL",
+    senderId: "TALK-SASA",
     notifyPhone: "254710911645", // 0710911645
     channelLabel: "6905 (loop)",
     apiUrl: "https://bulksms.talksasa.com/api/v3/sms/send",
